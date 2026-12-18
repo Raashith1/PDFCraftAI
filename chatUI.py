@@ -11,6 +11,8 @@ from annotator import get_annotations_from_llm, apply_annotations, render_page
 import review_db
 from annotator import render_page
 from review_pipeline import review_contract
+from study_annotator import COLOR_RGB
+from study_pipeline import study_annotate
 
 load_dotenv()
 warnings.filterwarnings("ignore")
@@ -19,7 +21,7 @@ st.set_page_config(page_title="PDFCraft AI", page_icon="✏️")
 st.title("PDFCraft AI")
 st.caption("Edit text, reorder pages and annotate your PDF using plain English")
 
-tab_edit, tab_pages, tab_annot ,tab_review= st.tabs(["✏️ Edit Text", "📄 Organize Pages", "🖍️ Annotate","📄 Review Document"])
+tab_edit, tab_pages, tab_annot ,tab_review, tab_study= st.tabs(["✏️ Edit Text", "📄 Organize Pages", "🖍️ Annotate","📄 Review Document","📄 Study Summary"])
 SEVERITY_LABEL = {"high": "🔴 High", "medium": "🟠 Medium", "low": "🟡 Low", "benefit": "🟢 Benefit"}
 
 
@@ -74,6 +76,73 @@ def render_contract_tab():
         for run in review_db.list_runs(result["document_id"]):
             st.write(f"Run #{run['id']} · {run['created_at']} · {run['task']} · "
                      f"{run['verified']}/{run['total']} verified")
+
+def _chip(color_name, text):
+    r, g, b = [int(c * 255) for c in COLOR_RGB[color_name]]
+    return (f'<span style="background-color:rgb({r},{g},{b});color:#111;padding:2px 10px;'
+            f'border-radius:10px;margin-right:6px">{text}</span>')
+
+
+def render_study_tab():
+    file = st.file_uploader("Upload your study material (text-based PDF)", type="pdf", key="st_pdf")
+    request = st.text_area(
+        "What do you want to find?",
+        placeholder="Topics need to be highlighted",
+        key="st_request", height=80,
+    )
+    c1, c2 = st.columns(2)
+    style_choice = c1.selectbox(
+        "Annotation style",
+        ["Auto (from my request)", "Highlight", "Underline", "Squiggly", "Strikeout",
+         "Rectangle", "Circle", "Line", "Arrow", "Ink", "Note"],
+        key="st_style",
+        help="Auto lets you name a different style for each topic in your request.")
+    shape_choice = c2.selectbox(
+        "Ink shape (only used for Ink)",
+        ["Auto", "Underline", "Circle", "Arrow", "Check", "Cross", "Scribble"], key="st_shape")
+    strict = st.checkbox("Strict: only sentences that mention the topic", value=True, key="st_strict")
+    add_comments = st.checkbox("Add the key point as a comment on each annotation", value=True, key="st_comments")
+    style_override = None if style_choice.startswith("Auto") else style_choice.lower()
+    shape_override = None if shape_choice == "Auto" else shape_choice.lower()
+
+    if file and request.strip() and st.button("Annotate study material", key="st_btn"):
+        try:
+            with st.spinner("Searching your material and annotating (first run is slower)..."):
+                st.session_state.st_result = study_annotate(file.read(), file.name, request, add_comments, style_override,
+                                                      strict, shape_override)
+        except Exception as e:
+            st.session_state.st_result = None
+            st.error(f"Annotation failed: {e}")
+
+    result = st.session_state.get("st_result")
+    if not result:
+        return
+    if "error" in result:
+        st.warning(result["error"])
+        return
+
+    summary = result["summary"]
+    st.markdown("**Topics found in your request**")
+    st.markdown(" ".join(_chip(v["color"], f"{t} · {v['style']} ({v['count']})") for t, v in summary.items()),
+                unsafe_allow_html=True)
+
+    if result["stats"]["off_topic_removed"]:
+        st.caption(f"{result['stats']['off_topic_removed']} sentence(s) were removed because they did not "
+                   "mention the requested topic (strict mode).")
+    missing = [t for t, v in summary.items() if v["count"] == 0]
+    if missing:
+        st.warning("Nothing about these topics was found in the PDF: " + ", ".join(missing))
+
+    rows = [{"Topic": f["category"], "Page": f["page"], "Text": f["quote"], "Key point": f["comment"],
+             "Verified": "✅" if f["verified"] else "❌"} for f in result["findings"]]
+    st.dataframe(rows, width="stretch")
+
+    marked_pages = sorted({f["page"] for f in result["findings"] if f["verified"]})
+    if marked_pages:
+        page_no = st.selectbox("Preview page", marked_pages, key="st_preview")
+        st.image(render_page(result["pdf"], page_no), width="stretch")
+        st.download_button("⬇️ Download annotated study material", result["pdf"],
+                           file_name="study_annotated.pdf", mime="application/pdf", key="st_download")
 # ---------------------------------------------------------------
 # TAB 1: replace text inside the PDF
 # ---------------------------------------------------------------
@@ -189,4 +258,7 @@ with tab_annot:
             )
 with tab_review:
     render_contract_tab()
+
+with tab_study:
+    render_study_tab()
 
