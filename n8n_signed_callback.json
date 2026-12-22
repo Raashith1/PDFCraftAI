@@ -1,0 +1,97 @@
+{
+  "name": "PDFCraft - signed PDF received",
+  "nodes": [
+    {
+      "name": "Signed webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "path": "pdf-signed",
+        "httpMethod": "POST",
+        "options": {}
+      }
+    },
+    {
+      "name": "Download signed PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "url": "=http://localhost:8000/sign/{{ $json.body.token }}/signed",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "REPLACE_WITH_PDFCRAFT_API_KEY"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Email signed PDF to me",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "you@example.com",
+        "toEmail": "owner@example.com",
+        "subject": "=Signed: {{ $('Signed webhook').item.json.body.filename }}",
+        "emailFormat": "text",
+        "text": "=Signed by {{ $('Signed webhook').item.json.body.name }} ({{ $('Signed webhook').item.json.body.email }}).",
+        "options": {
+          "attachments": "data"
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE",
+          "name": "SMTP account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Signed webhook": {
+      "main": [
+        [
+          {
+            "node": "Download signed PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download signed PDF": {
+      "main": [
+        [
+          {
+            "node": "Email signed PDF to me",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {}
+}
