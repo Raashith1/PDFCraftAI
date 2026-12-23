@@ -261,7 +261,7 @@ def _render_pdf_field():
             st.error("Set N8N_SEND_WEBHOOK in .env to your n8n production webhook URL.")
         else:
             try:
-                r = requests.post(N8N_SEND_URL, files={"file": (res["name"], res["pdf"], "application/pdf")}, timeout=60,
+                r = requests.post(N8N_SEND_URL, files={"file": (res["name"], res["pdf"], "application/pdf")}, timeout=180,
                                   data={"emails": web_emails, "use_database": str(use_saved).lower()})
                 if r.ok:
                     st.success("Sent to n8n. Check the n8n execution to confirm the emails went out.")
