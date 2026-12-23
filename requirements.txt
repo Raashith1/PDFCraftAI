@@ -8,3 +8,4 @@ langchain-huggingface
 langchain-chroma
 chromadb
 sentence-transformers
+openpyxl
